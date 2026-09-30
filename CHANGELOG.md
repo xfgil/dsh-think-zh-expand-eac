@@ -6,6 +6,24 @@
 > `plugins/dsh-think-zh-expand`（派生基线：`v0.4.8`）。原作者 [@baosfeng](https://github.com/baosfeng)，MIT 许可。
 > 上游版本历史请见上游仓库。
 
+## [1.0.1] - 2026-09-30
+
+### 适配
+
+- **适配** DSH kernel `0.2.0-rc.2`：`peerDependencies` 的
+  `@deepseek-ai/dsh-system-prompt` 由 `^0.1.1-rc.1` 放宽为
+  `^0.1.1-rc.1 || ^0.2.0-rc.2`。
+  原因：0.2.x 的插件版本门禁在启动时比对 peer 声明，声明只覆盖 0.1.x 的
+  插件会被「skipping profile bundle」静默跳过（需人工 `dsh plugin allow-version`
+  放行）。本版 API 面未变，声明与实际能力一致后即可直接加载，无需豁免。
+
+### 兼容性
+
+- DSH kernel：`0.1.3-alpha.1`、`0.2.0-rc.2`（实测均可加载）
+- host 半仅使用 `ctx.systemPrompt.section({ name, order, text })`，该 API 在
+  0.2.0-rc.2 中签名未变；client 半仍是 DOM 文本替换，不依赖已移除的
+  `settingsScope` 等 0.1.x 客户端服务
+
 ## [1.0.0] - 2026-09-11
 
 首个 EAC 定制版本。基于上游 `dsh-think-zh-expand@0.4.8` 裁剪。
