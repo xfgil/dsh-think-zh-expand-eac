@@ -14,7 +14,7 @@
   "scripts": {
     "build": "npx tsc -p tsconfig.json && node scripts/build.mjs",
     "typecheck": "npx tsc --noEmit -p tsconfig.json && npx tsc --noEmit -p tsconfig.client.json",
-    "test": "node --test test/host-smoke.mjs"
+    "test": "node --test test/host-smoke.mjs test/zh-prompt-variants.mjs test/zh-dynamic.test.mjs test/zh-clock-now.test.mjs test/zh-thinking-anchor.test.mjs"
   },
   "exports": {
     ".": {
