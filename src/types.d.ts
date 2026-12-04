@@ -1,7 +1,7 @@
 /**
  * dsh-think-zh-expand — DSH 运行时类型声明（server 端）。
  *
- * 手写最小契约：插件只用 ctx 的少量 API（systemPrompt.section）。
+ * 手写最小契约：插件只用 ctx 的少量 API（systemPrompt.section、on）。
  * DSH 运行时模块（cordis / systemPrompt）由宿主提供，本声明是插件与运行时
  * 之间的类型契约——新 TS 插件照抄本文件，按需扩展。
  *
@@ -13,13 +13,23 @@
 export interface DshContext {
   /** systemPrompt 服务（inject 声明后可用）。 */
   systemPrompt: SystemPromptService
+  /** 事件监听（cordis `ctx.on`）。 */
+  on(event: string, listener: (...args: any[]) => any, options?: OnOptions): () => void
   /** 可选 logger（日志输出）。 */
   logger?: Logger
 }
 
+/** cordis `ctx.on` 的选项。 */
+export interface OnOptions {
+  /** 挂到全局作用域（不随插件卸载）。 */
+  global?: boolean
+  /** 插到监听器链最前（先拿到 next，可包裹下游）。 */
+  prepend?: boolean
+}
+
 /** systemPrompt 服务（system-prompt section 注册）。 */
 export interface SystemPromptService {
-  section(options: { name: string; order?: number; text: string }): () => void
+  section(options: { name: string; order?: number; text: string; complete?: boolean }): () => void
 }
 
 /** DSH logger（可选）。 */
