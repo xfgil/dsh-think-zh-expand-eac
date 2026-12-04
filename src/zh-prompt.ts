@@ -1,7 +1,5 @@
 // @ts-nocheck
-// 本文件是 zh-prompt 的中文改写表实现。为避免在 tsc 下逐行补类型注解，
-// 整文件关闭类型检查：它是纯数据 + 纯函数，运行时行为由 test/prompt-i18n.test.mjs 覆盖。
-// 单真源：lib/zh-prompt.js 由 tsc 从本文件生成，不要手改产物。
+// Canonical server source; tsconfig.json emits this module into lib/.
 /**
  * zh-prompt —— 系统提示词中文化改写表。
  *
@@ -22,6 +20,9 @@ const g1 = (text, re) => {
   const m = re.exec(text);
   return m ? m[1] : undefined;
 };
+
+/** 把宿主内联的工具名列表（"`a` or `b`"）里的英文连词换成中文。 */
+const joinTools = (list) => String(list).replace(/\s+or\s+/g, ' 或 ');
 
 /**
  * sections 改写表：name -> { check, to }。
@@ -79,11 +80,18 @@ export const SECTION_REWRITES = {
       '用 write 覆盖已有文件之前先读取它（默认的 fs-observation-policy 要求如此），并优先用 edit 做定点修改。',
   },
 
-  'tool:edit': {
-    check: /^Read a file before editing it \(the default fs-observation-policy requires it\)/,
-    to: () =>
-      '编辑文件之前先读取它（默认的 fs-observation-policy 要求如此），除非你刚才在本会话中创建或编辑过它。',
-  },
+  'tool:edit': [
+    {
+      check: /^Read a file before editing it \(the default fs-observation-policy requires it\)/,
+      to: () =>
+        '编辑文件之前先读取它（默认的 fs-observation-policy 要求如此），除非你刚才在本会话中创建或编辑过它。',
+    },
+    {
+      // 0.2.2 起的短版文案：只剩「除非你刚编辑过」这半句，前半句被宿主删了。
+      check: /^Read a file before editing it unless you just created or edited it in this session\.$/,
+      to: () => '编辑文件之前先读取它，除非你刚才在本会话中创建或编辑过它。',
+    },
+  ],
 
   'tool:glob': {
     check: /^Use the glob tool — not shell find — to discover files by path pattern\.$/,
@@ -135,35 +143,148 @@ export const SECTION_REWRITES = {
       '只有一两次委派时，优先用普通的 subagent 调用。',
   },
 
-  'tool:subagent': {
-    check: /^Start independent subagent delegations together in one assistant message/,
-    to: () => '在同一条助手消息里一起启动相互独立的 subagent 委派，并在它们运行期间继续做有用的工作。',
+  // 新旧两种文案都在用：旧版「Start independent subagent delegations together」，
+  // 新版把可用工具名内联进去了 ——「Start independent delegations with `a` or `b` together」。
+  'tool:subagent': [
+    {
+      check: /^Start independent delegations with (.+?) together in one assistant message/,
+      to: (text) => {
+        const tools = g1(text, /^Start independent delegations with (.+?) together in one assistant message/);
+        if (!tools) return null;
+        return `在同一条助手消息里一起启动相互独立的委派（${joinTools(tools)}），并在它们运行期间继续做有用的工作。`;
+      },
+    },
+    {
+      check: /^Start independent subagent delegations together in one assistant message/,
+      to: () => '在同一条助手消息里一起启动相互独立的 subagent 委派，并在它们运行期间继续做有用的工作。',
+    },
+  ],
+
+  'tool:subagent_fork': [
+    {
+      check: /^Start independent delegations with (.+?) together in one assistant message/,
+      to: (text) => {
+        const tools = g1(text, /^Start independent delegations with (.+?) together in one assistant message/);
+        if (!tools) return null;
+        return `在同一条助手消息里一起启动相互独立的委派（${joinTools(tools)}），并在它们运行期间继续做有用的工作。`;
+      },
+    },
+    {
+      check: /^Start independent subagent_fork delegations together in one assistant message/,
+      to: () => '在同一条助手消息里一起启动相互独立的 subagent_fork 委派，并在它们运行期间继续做有用的工作。',
+    },
+  ],
+
+  // mnemon 的快照前言。名字固定，但只在存在快照时才挂载。
+  'mnemon:snapshot-history': {
+    check: /^Mnemon memory snapshots are complete projections in chronological order\./,
+    to: () =>
+      'Mnemon 记忆快照是按时间顺序排列的完整投影。最新的快照取代更早的快照作为当前投影状态；' +
+      '不要把旧版本当作额外的当前事实或权威。缺失可能是过滤或投影预算造成的，不代表已从存储中删除。',
   },
 
-  'tool:subagent_fork': {
-    check: /^Start independent subagent_fork delegations together in one assistant message/,
-    to: () => '在同一条助手消息里一起启动相互独立的 subagent_fork 委派，并在它们运行期间继续做有用的工作。',
+  'tool:session-query': {
+    check: /^Use session_search to find relevant work from prior sessions/,
+    to: () =>
+      '用 session_search 查找此前会话中相关的工作，或用 session_event_search 在单个会话内搜索更早的事件。' +
+      '搜索结果不带游标（cursor-free）且限定在当前工作区。命中之后，如果需要继承脉络、关系或确切数据，' +
+      '用 session_trace、session_event_trace 或 session_event_read 跟进。',
   },
 
-  'harness:source': {
-    check: /^The DeepSeek Harness implementation checkout is at .+\. The checkout location and current working directory/,
+  'tool:pty': {
+    check: /^Use a terminal session only when work needs persistent terminal state/,
+    to: () =>
+      '只有在工作需要持久的终端状态或交互式 stdin 时才用终端会话；有界的一次性操作用 shell/read/write/edit。' +
+      '跟踪你启动的每一个终端会话 id，并把不再重要的会话关掉。' +
+      'inferred_idle 或超时结果并不能证明前台命令已经退出。',
+  },
+
+  'tool:ralph': {
+    check: /^Use the ralph tool ONLY when the direct human explicitly asks for a Ralph loop/,
+    to: () =>
+      '仅当直接的人类用户明确要求 Ralph 循环或全新智能体迭代执行时才使用 ralph 工具。' +
+      '每一轮 Ralph 都会启动一个不带对话种子的全新子智能体，并以共享工作区作为持久记忆。' +
+      '完成与阻塞都是执行者的报告，不是独立评估。普通的长期目标用同一会话内的 goal 工具；' +
+      '有界委派与扇出用普通的 subagent 或 workflow。',
+  },
+
+  'mcp-resource-servers': {
+    check: /^## MCP resource servers\n/,
     to: (text) => {
-      const p = g1(text, /^The DeepSeek Harness implementation checkout is at (.+?)\. The checkout location/);
-      if (!p) return null;
+      const names = g1(text, /server argument: (.+?)\.\s*$/);
+      if (!names) return null;
+      return `## MCP 资源服务器\n\n用以下名字作为 list_mcp_resources、list_mcp_resource_templates 或 read_mcp_resource 的 server 参数：${names}。\n`;
+    },
+  },
+
+  'team:policy': {
+    check: /^Agent Teams is available in this session/,
+    to: () =>
+      '本会话可以使用 Agent Teams。\n' +
+      '\n' +
+      'Team Lead 与所有队友共享同一个工作目录与文件系统。任何成员的编辑对其他人立即可见。' +
+      '把写操作拆成互不重叠的范围，在共享任务上记录预期的写入范围，' +
+      '并在工作必须有序时使用任务依赖。写入范围重叠只是提示，不是锁。\n' +
+      '\n' +
+      '文件改动优先用 read/edit/write。若某个文件操作返回 FS_STALE_VERSION，' +
+      '读取当前文件内容，把你的改动重新基于新内容，然后重试。' +
+      'bash、格式化工具、代码生成器和脚本不受文件系统版本守卫的完全保护；' +
+      '要显式协调它们，并由 Lead 审阅最终 diff 并运行测试。\n' +
+      '\n' +
+      '用 spawn_teammate 或 list_agents 返回的 target 来发 send_message 或 interrupt_agent，' +
+      '或在指派/筛选共享任务时作为 owner。send_message 会把运行中的目标引导到最近的一步边界，' +
+      '也会启动或恢复处于非活跃状态的目标。inactive 表示当前没有轮次在执行；' +
+      '它不描述任务是否完成、成功、失败或在等待其他智能体。provisioning 表示成员正在创建中；' +
+      'failed 表示成员创建失败。来自对等方的消息以发送者名字开头。' +
+      '发送成功不代表接收方已经处理了它。共享任务流程是：list、get、用当前 revision 做 claim、' +
+      '执行工作、然后 complete。任务就绪不会自动启动 owner。' +
+      '在 wait_agent 之前，用 list_agents 确认另一个必需的成员正在运行或创建中；' +
+      '若那个必需成员处于非活跃状态，先用 send_message。' +
+      'wait_agent 只观察该调用开始之后的变化，绝不唤醒成员，且在没有其他成员可能发生变化时立刻返回 noProgress。' +
+      '唤醒或超时之后重新 list。Lead 必须在给出最终答复之前等待必需的队友。',
+  },
+
+  'tool:structured_output': {
+    check: /^When you have your final answer, you MUST report it by calling the /,
+    to: (text) => {
+      const tool = g1(text, /^When you have your final answer, you MUST report it by calling the `(.+?)` tool/);
+      if (!tool) return null;
       return (
-        `DeepSeek Harness 的实现代码检出位于 ${p}。检出位置与当前工作目录是两个不同的值，可能并不一致；` +
-        '绝不要从这个路径推断工作目录。用 pwd 确定当前工作目录。只在本体检查或扩展 DSH 自身时使用这个检出。'
+        `当你有最终答案时，必须调用 \`${tool}\` 工具来报告它，参数要严格匹配它的参数 schema。` +
+        '不要用纯文本答复收尾：只有那次工具调用才算你的结果。'
       );
     },
   },
 
-  'app:web-surface': {
-    check: /^You are interacting with the user through the DeepSeek Harness Web GUI at /,
-    to: (text) => {
-      const url = g1(text, /^You are interacting with the user through the DeepSeek Harness Web GUI at (\S+)\./);
-      if (!url) return null;
-      return (
-        `你正在通过位于 ${url} 的 DeepSeek Harness Web GUI 与用户交互。` +
+  'harness:source': [
+    {
+      // 新版：路径不再写进 body，改由 runtime context 的 harness:source 条目给出。
+      check: /^The runtime context names the DeepSeek Harness implementation checkout\./,
+      to: () =>
+        '运行时上下文标明了 DeepSeek Harness 的实现代码检出位置。检出位置与当前工作目录是两个不同的值，' +
+        '可能并不一致；绝不要从这个路径推断工作目录。用 pwd 确定当前工作目录。' +
+        '只在本体检查或扩展 DSH 自身时使用这个检出。',
+    },
+    {
+      // 旧版：路径直接写在 body 里。
+      check: /^The DeepSeek Harness implementation checkout is at .+\. The checkout location and current working directory/,
+      to: (text) => {
+        const p = g1(text, /^The DeepSeek Harness implementation checkout is at (.+?)\. The checkout location/);
+        if (!p) return null;
+        return (
+          `DeepSeek Harness 的实现代码检出位于 ${p}。检出位置与当前工作目录是两个不同的值，可能并不一致；` +
+          '绝不要从这个路径推断工作目录。用 pwd 确定当前工作目录。只在本体检查或扩展 DSH 自身时使用这个检出。'
+        );
+      },
+    },
+  ],
+
+  'app:web-surface': [
+    {
+      // 新版：URL 不再写进 body，改由 runtime context 的 app:web-surface 条目给出。
+      check: /^You are interacting with the user through the DeepSeek Harness Web GUI whose URL the runtime context names\./,
+      to: () =>
+        '你正在通过 DeepSeek Harness Web GUI 与用户交互，其 URL 由运行时上下文给出。' +
         '当用户提到「这个页面」「这个 GUI」或「这个应用」而没有指定别的目标时，他们指的就是这个 GUI。' +
         '浏览器不会提供隐式的 DOM、路由或截图上下文。客户端插件的 HMR 接收端是活跃的，' +
         '但只有在同一个检出里同时运行 `pnpm run dev:web` 重新构建它们的 bundle 时，' +
@@ -171,10 +292,28 @@ export const SECTION_REWRITES = {
         '其他任何改动——apps/web 外壳和普通包——都需要重新构建受影响的 Web 产物，' +
         '并在刷新页面后验证这个现有的 URL。启动另一个服务器不会更新这个 GUI。' +
         'apps/web 的 Vite 入口会构建外壳，但它不是独立应用，因为只有 dsh web 会注入 window.__DSH_BOOT__。' +
-        '除非用户要求，否则不要启动替代服务器；若确需一个，请用受管的后台任务并验证其确切 URL。'
-      );
+        '除非用户要求，否则不要启动替代服务器；若确需一个，请用受管的后台任务并验证其确切 URL。',
     },
-  },
+    {
+      // 旧版：URL 直接写在 body 里。
+      check: /^You are interacting with the user through the DeepSeek Harness Web GUI at /,
+      to: (text) => {
+        const url = g1(text, /^You are interacting with the user through the DeepSeek Harness Web GUI at (\S+)\./);
+        if (!url) return null;
+        return (
+          `你正在通过位于 ${url} 的 DeepSeek Harness Web GUI 与用户交互。` +
+          '当用户提到「这个页面」「这个 GUI」或「这个应用」而没有指定别的目标时，他们指的就是这个 GUI。' +
+          '浏览器不会提供隐式的 DOM、路由或截图上下文。客户端插件的 HMR 接收端是活跃的，' +
+          '但只有在同一个检出里同时运行 `pnpm run dev:web` 重新构建它们的 bundle 时，' +
+          '客户端插件改动才会无需刷新即重载；在承诺自动更新之前先验证那个 watcher。' +
+          '其他任何改动——apps/web 外壳和普通包——都需要重新构建受影响的 Web 产物，' +
+          '并在刷新页面后验证这个现有的 URL。启动另一个服务器不会更新这个 GUI。' +
+          'apps/web 的 Vite 入口会构建外壳，但它不是独立应用，因为只有 dsh web 会注入 window.__DSH_BOOT__。' +
+          '除非用户要求，否则不要启动替代服务器；若确需一个，请用受管的后台任务并验证其确切 URL。'
+        );
+      },
+    },
+  ],
 
   'ui:deliverable-file-references': {
     check: /^Prefer showing the primary results within your final response alongside a brief explanation\./,
@@ -322,6 +461,30 @@ export const CONTEXT_REWRITES = {
       '需要审批的操作会被自动拒绝。当任务需要超出该范围的访问权限时，不要重试被拒绝的操作；' +
       '在你的回复中说明这个限制，让委派你的智能体去处理。',
   },
+  'working-directory:current': {
+    check: /^Current working directory: /,
+    to: (text) => {
+      const cwd = g1(text, /^Current working directory: (.+?)\.\s*$/);
+      if (!cwd) return null;
+      return `当前工作目录：${cwd}。`;
+    },
+  },
+  'harness:source': {
+    check: /^Current DeepSeek Harness implementation checkout: /,
+    to: (text) => {
+      const p = g1(text, /^Current DeepSeek Harness implementation checkout: (.+?)\.\s*$/);
+      if (!p) return null;
+      return `当前 DeepSeek Harness 实现代码检出位置：${p}。`;
+    },
+  },
+  'app:web-surface': {
+    check: /^Current DeepSeek Harness Web GUI URL: /,
+    to: (text) => {
+      const url = g1(text, /^Current DeepSeek Harness Web GUI URL: (.+?)\.\s*$/);
+      if (!url) return null;
+      return `当前 DeepSeek Harness Web GUI 地址：${url}。`;
+    },
+  },
 };
 
 /** 一条 name 的规则：可能是单条，也可能是变体数组。 */
@@ -334,11 +497,20 @@ const pickRule = (rules, text) => {
   return null;
 };
 
+/**
+ * 有些 section 的名字跟着配置走：dsh-tool-subagent 注册的是 `tool:${toolName}`，
+ * 所以同一个「并行委派」文案可能叫 tool:subagent / tool:subagent_fork /
+ * tool:subagent_codex / tool:subagent_claude_code。后两者本机默认 disabled，
+ * 但配置一开就会冒出来。这里把它们归一到 tool:subagent 的规则表。
+ */
+const canonicalSectionName = (name) =>
+  /^tool:subagent_[a-z0-9_-]+$/.test(name) && name !== 'tool:subagent_fork' ? 'tool:subagent' : name;
+
 /** 对一条 section 求中文文本；无法翻译时返回 null。 */
 export function translateSection(name, text) {
   if (typeof text !== 'string' || text.length === 0) return null;
   if (CJK.test(text)) return null; // 已是中文（含 QQ 人设），不动
-  const rule = pickRule(SECTION_REWRITES[name], text);
+  const rule = pickRule(SECTION_REWRITES[canonicalSectionName(name)], text);
   if (!rule) return null;
   return rule.to(text) ?? null;
 }
